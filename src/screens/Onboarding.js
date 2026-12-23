@@ -16,6 +16,7 @@ export default function Onboarding({ nav }) {
   const { width } = useWindowDimensions();
   const [step, setStep] = useState(1);
   const [name, setName] = useState(settings.name || '');
+  const [nameError, setNameError] = useState(false);
   const [goalKey, setGoalKey] = useState(settings.goalKey || 'stamina');
   const preset = GOAL_PRESETS[goalKey];
   const cardW = (width - 40 - 14) / 2;
@@ -34,7 +35,15 @@ export default function Onboarding({ nav }) {
     nav.reset('home');
   };
 
-  const next = () => (step < STEPS ? setStep(step + 1) : finish());
+    const next = () => {
+    // Step 1 needs a name before moving on
+    if (step === 1 && !name.trim()) {
+      setNameError(true);
+      return;
+    }
+    if (step < STEPS) setStep(step + 1);
+    else finish();
+  };
 
   return (
     <Screen
@@ -77,7 +86,10 @@ export default function Onboarding({ nav }) {
             <TextInput
               accessibilityLabel="Your name"
               value={name}
-              onChangeText={setName}
+                onChangeText={(v) => {
+                setName(v);
+                if (nameError) setNameError(false);
+              }}
               placeholder="Your name"
               placeholderTextColor={t.sub}
               maxLength={30}
@@ -87,6 +99,11 @@ export default function Onboarding({ nav }) {
               style={{ fontFamily: FONT[700], fontSize: 20, color: t.text, paddingVertical: 0 }}
             />
           </Glass>
+            {nameError && (
+            <T w={600} size={13} color={t.danger} accessibilityLiveRegion="polite" style={{ marginTop: -14 }}>
+              Please enter your name to continue
+            </T>
+          )}
         </View>
       )}
 
