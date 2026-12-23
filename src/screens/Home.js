@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import BarChart from '../components/BarChart';
 import Glass from '../components/Glass';
@@ -53,7 +53,24 @@ export default function Home({ nav }) {
       <Header
         sub={longDate()}
         title="Today's Activity"
-        right={<IconButton icon="user" label="Profile" onPress={() => nav.go('profile')} />}
+        right={
+          settings.avatar ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Profile"
+              onPress={() => nav.go('profile')}
+              style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+              hitSlop={4}
+            >
+              <Image
+                source={{ uri: settings.avatar }}
+                style={{ width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: t.glassBorder }}
+              />
+            </Pressable>
+          ) : (
+            <IconButton icon="user" label="Profile" onPress={() => nav.go('profile')} />
+          )
+        }
       />
 
       <Glass radius={32} intensity={30} style={{ height: 224 }} contentStyle={{ height: 222, flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 20 }}>
