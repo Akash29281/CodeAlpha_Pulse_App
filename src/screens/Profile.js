@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, TextInput, View } from 'react-native';
+import { Alert, Image, Platform, Pressable, TextInput, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import Glass from '../components/Glass';
 import Icon from '../components/Icon';
@@ -54,6 +55,72 @@ export default function Profile({ nav }) {
     setEditing(false);
   };
 
+  const savePickedAsset = async (result) => {
+    if (result.canceled || !result.assets || !result.assets[0]) return;
+    const asset = result.assets[0];
+    const uri = asset.base64
+      ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`
+      : asset.uri;
+    if (uri) await updateSettings({ avatar: uri });
+  };
+
+  const pickFromLibrary = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission needed', 'Please allow photo library access to choose a profile image.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.6,
+        base64: true,
+      });
+      await savePickedAsset(result);
+    } catch (e) {
+      Alert.alert('Could not pick image', 'Please try again.');
+    }
+  };
+
+  const takePhoto = async () => {
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission needed', 'Please allow camera access to take a profile photo.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.6,
+        base64: true,
+      });
+      await savePickedAsset(result);
+    } catch (e) {
+      Alert.alert('Could not take photo', 'Please try again.');
+    }
+  };
+
+  const removePhoto = () => updateSettings({ avatar: '' });
+
+  const onAvatarPress = () => {
+    if (Platform.OS === 'web') {
+      pickFromLibrary();
+      return;
+    }
+    const buttons = [
+      { text: 'Choose from library', onPress: pickFromLibrary },
+      { text: 'Take a photo', onPress: takePhoto },
+    ];
+    if (settings.avatar) {
+      buttons.push({ text: 'Remove photo', style: 'destructive', onPress: removePhoto });
+    }
+    buttons.push({ text: 'Cancel', style: 'cancel' });
+    Alert.alert('Profile photo', 'Choose how you want to set your profile picture.', buttons);
+  };
+
   const confirmClear = () =>
     Alert.alert('Clear all data?', 'This deletes every workout, step count and setting on this device. It can\'t be undone.', [
       { text: 'Cancel', style: 'cancel' },
@@ -73,15 +140,43 @@ export default function Profile({ nav }) {
       <Header sub="Your account" title="Profile" />
 
       <Glass radius={30} intensity={30} contentStyle={{ minHeight: 112, flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 20, paddingVertical: 16 }}>
-        <LinearGradient colors={[t.ring[0], t.ring[1], t.ring[2]]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' }}>
-          {settings.name ? (
-            <T w={800} size={26} color="#fff">
-              {initial}
-            </T>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={settings.avatar ? 'Change profile photo' : 'Add profile photo'}
+          onPress={onAvatarPress}
+          style={({ pressed }) => ({ position: 'relative', opacity: pressed ? 0.85 : 1 })}
+        >
+          {settings.avatar ? (
+            <Image source={{ uri: settings.avatar }} style={{ width: 64, height: 64, borderRadius: 32 }} />
           ) : (
-            <Icon name="user" size={30} color="#fff" />
+            <LinearGradient colors={[t.ring[0], t.ring[1], t.ring[2]]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' }}>
+              {settings.name ? (
+                <T w={800} size={26} color="#fff">
+                  {initial}
+                </T>
+              ) : (
+                <Icon name="user" size={30} color="#fff" />
+              )}
+            </LinearGradient>
           )}
-        </LinearGradient>
+          <View
+            style={{
+              position: 'absolute',
+              right: -2,
+              bottom: -2,
+              width: 24,
+              height: 24,
+              borderRadius: 12,
+              backgroundColor: t.primary,
+              borderWidth: 2,
+              borderColor: t.glassStrong,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Icon name="camera" size={12} color="#fff" stroke={2.2} />
+          </View>
+        </Pressable>
         <View style={{ flex: 1 }}>
           {editing ? (
             <TextInput
@@ -104,6 +199,13 @@ export default function Profile({ nav }) {
           <T w={500} size={13} sub>
             Goal: {preset ? preset.label.toLowerCase() : 'not set'}
           </T>
+          {!!settings.avatar && (
+            <Pressable accessibilityRole="button" onPress={removePhoto} style={{ alignSelf: 'flex-start', marginTop: 4 }}>
+              <T w={600} size={12} color={t.danger}>
+                Remove photo
+              </T>
+            </Pressable>
+          )}
         </View>
         <Pressable
           accessibilityRole="button"
