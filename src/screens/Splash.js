@@ -44,7 +44,7 @@ export default function Splash({ nav }) {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Icon name="lock" size={16} color={t.sub} stroke={2} />
               <T w={500} size={13} sub>
-                Your data stays on your device
+                Syncs with your phone number
               </T>
             </View>
           </View>
