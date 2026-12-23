@@ -14,6 +14,7 @@ import {
 
 const DEFAULT_SETTINGS = {
   name: '',
+  avatar: '',
   goalKey: 'stamina',
   stepGoal: 10000,
   kcalGoal: 750,
