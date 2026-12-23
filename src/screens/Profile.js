@@ -128,6 +128,7 @@ export default function Profile({ nav }) {
       </Glass>
 
       <Glass radius={26}>
+        
         <Row icon="download" accent="violet" label="Export my data" onPress={doExport} />
         <Row icon="trash" danger label="Clear all data" onPress={confirmClear} last />
       </Glass>
