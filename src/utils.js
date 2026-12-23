@@ -147,3 +147,17 @@ export const GOAL_PRESETS = {
 };
 
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// Normalize phone numbers so "+91 98765-43210" and "+919876543210" match the same key.
+export function normalizePhone(raw) {
+  const s = String(raw || '').trim();
+  const hasPlus = s.startsWith('+');
+  const digits = s.replace(/\D/g, '');
+  if (!digits) return '';
+  return hasPlus ? `+${digits}` : digits;
+}
+
+export function isValidPhone(raw) {
+  const digits = normalizePhone(raw).replace(/\D/g, '');
+  return digits.length >= 10 && digits.length <= 15;
+}

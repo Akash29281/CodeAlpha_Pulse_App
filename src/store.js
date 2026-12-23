@@ -9,12 +9,43 @@ import {
   computeStreak,
   dateKey,
   estimateCalories,
+  normalizePhone,
   summarize,
 } from './utils';
+
+const SYNC_URL = process.env.EXPO_PUBLIC_SYNC_URL || '';
+
+async function pushRemote(phone, body) {
+  if (!SYNC_URL || !phone) return;
+  try {
+    await fetch(`${SYNC_URL}/sync/${encodeURIComponent(phone)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    /* offline or unreachable; local sync_accounts remains up to date */
+  }
+}
+
+async function pullRemote(phone) {
+  if (!SYNC_URL || !phone) return null;
+  try {
+    const res = await fetch(`${SYNC_URL}/sync/${encodeURIComponent(phone)}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && data.payload) return data;
+  } catch {
+    /* offline or unreachable */
+  }
+  return null;
+}
 
 const DEFAULT_SETTINGS = {
   name: '',
   avatar: '',
+  phone: '',
+  lastSyncedAt: '',
   goalKey: 'stamina',
   stepGoal: 10000,
   kcalGoal: 750,
@@ -35,23 +66,49 @@ export function AppProvider({ children }) {
   const [workouts, setWorkouts] = useState([]);
   const [steps, setSteps] = useState({});
 
-  const refresh = useCallback(async () => {
-    const [s, w, st] = await Promise.all([db.loadSettings(), db.listWorkouts(), db.listSteps()]);
-    setSettings({ ...DEFAULT_SETTINGS, ...s });
-    setWorkouts(w);
-    setSteps(st);
+  const syncAccountData = useCallback(async (phone, nextSettings, nextWorkouts, nextSteps) => {
+    if (!phone) return null;
+    const now = new Date().toISOString();
+    const syncedSettings = { ...nextSettings, phone, lastSyncedAt: now };
+    const payload = { settings: syncedSettings, workouts: nextWorkouts, steps: nextSteps };
+    await db.saveSyncedAccount(phone, payload, now);
+    await db.saveSettings({ lastSyncedAt: now });
+    setSettings((prev) => ({ ...prev, lastSyncedAt: now }));
+    pushRemote(phone, { payload, updatedAt: now });
+    return now;
   }, []);
 
+  const refresh = useCallback(
+    async (shouldSync = false) => {
+      const [s, w, st] = await Promise.all([db.loadSettings(), db.listWorkouts(), db.listSteps()]);
+      const merged = { ...DEFAULT_SETTINGS, ...s };
+      setSettings(merged);
+      setWorkouts(w);
+      setSteps(st);
+      if (shouldSync && merged.phone) {
+        await syncAccountData(merged.phone, merged, w, st);
+      }
+    },
+    [syncAccountData]
+  );
+
   useEffect(() => {
-    refresh()
+    refresh(false)
       .catch((e) => console.warn('Failed to load data', e))
       .finally(() => setReady(true));
   }, [refresh]);
 
-  const updateSettings = useCallback(async (patch) => {
-    setSettings((prev) => ({ ...prev, ...patch }));
-    await db.saveSettings(patch);
-  }, []);
+  const updateSettings = useCallback(
+    async (patch) => {
+      const nextSettings = { ...settings, ...patch };
+      setSettings(nextSettings);
+      await db.saveSettings(patch);
+      if (nextSettings.phone) {
+        await syncAccountData(nextSettings.phone, nextSettings, workouts, steps);
+      }
+    },
+    [settings, workouts, steps, syncAccountData]
+  );
 
   const addWorkout = useCallback(
     async ({ type, duration, calories, daysAgo = 0 }) => {
@@ -67,7 +124,7 @@ export function AppProvider({ children }) {
         day: dateKey(when),
         startedAt: when.toISOString(),
       });
-      await refresh();
+      await refresh(true);
     },
     [refresh]
   );
@@ -75,7 +132,7 @@ export function AppProvider({ children }) {
   const deleteWorkout = useCallback(
     async (id) => {
       await db.removeWorkout(id);
-      await refresh();
+      await refresh(true);
     },
     [refresh]
   );
@@ -85,10 +142,79 @@ export function AppProvider({ children }) {
       const n = Math.round(count);
       if (!n || n < 1) return;
       await db.addSteps(dateKey(addDays(new Date(), -daysAgo)), clamp(n, 1, 100000));
-      await refresh();
+      await refresh(true);
     },
     [refresh]
   );
+
+  const loginWithPhone = useCallback(
+    async (rawPhone) => {
+      const phone = normalizePhone(rawPhone);
+      const [local, remote] = await Promise.all([db.getSyncedAccount(phone), pullRemote(phone)]);
+      let chosen = local;
+      if (remote && (!local || remote.updatedAt > local.updatedAt)) {
+        chosen = remote;
+      }
+
+      const now = new Date().toISOString();
+      if (chosen && chosen.payload) {
+        const restoredPayload = {
+          settings: { ...DEFAULT_SETTINGS, ...chosen.payload.settings, phone, lastSyncedAt: now },
+          workouts: chosen.payload.workouts || [],
+          steps: chosen.payload.steps || {},
+        };
+        await db.replaceActiveData(restoredPayload);
+        await db.saveSyncedAccount(phone, restoredPayload, now);
+        pushRemote(phone, { payload: restoredPayload, updatedAt: now });
+        await refresh(false);
+        return {
+          restored: true,
+          onboarded: !!restoredPayload.settings.onboarded,
+          workoutsCount: restoredPayload.workouts.length,
+        };
+      }
+
+      const nextSettings = { ...settings, phone, lastSyncedAt: now };
+      await db.saveSettings({ phone, lastSyncedAt: now });
+      const initialPayload = { settings: nextSettings, workouts, steps };
+      await db.saveSyncedAccount(phone, initialPayload, now);
+      pushRemote(phone, { payload: initialPayload, updatedAt: now });
+      setSettings(nextSettings);
+      return {
+        restored: false,
+        onboarded: !!nextSettings.onboarded,
+        workoutsCount: workouts.length,
+      };
+    },
+    [settings, workouts, steps, refresh]
+  );
+
+  const syncNow = useCallback(async () => {
+    if (!settings.phone) return { ok: false };
+    const remote = await pullRemote(settings.phone);
+    if (remote && remote.payload && (!settings.lastSyncedAt || remote.updatedAt > settings.lastSyncedAt)) {
+      const now = new Date().toISOString();
+      const restoredPayload = {
+        settings: { ...DEFAULT_SETTINGS, ...remote.payload.settings, phone: settings.phone, lastSyncedAt: now },
+        workouts: remote.payload.workouts || [],
+        steps: remote.payload.steps || {},
+      };
+      await db.replaceActiveData(restoredPayload);
+      await db.saveSyncedAccount(settings.phone, restoredPayload, now);
+      await refresh(false);
+      return { ok: true, pulled: true };
+    }
+    await syncAccountData(settings.phone, settings, workouts, steps);
+    return { ok: true, pulled: false };
+  }, [settings, workouts, steps, refresh, syncAccountData]);
+
+  const signOut = useCallback(async () => {
+    if (settings.phone) {
+      await syncAccountData(settings.phone, settings, workouts, steps);
+    }
+    await db.clearSessionData();
+    await refresh(false);
+  }, [settings, workouts, steps, syncAccountData, refresh]);
 
   const exportData = useCallback(async () => {
     const payload = JSON.stringify({ exportedAt: new Date().toISOString(), settings, workouts, steps }, null, 2);
@@ -97,7 +223,7 @@ export function AppProvider({ children }) {
 
   const clearAll = useCallback(async () => {
     await db.clearEverything();
-    await refresh();
+    await refresh(false);
   }, [refresh]);
 
   const isDark = settings.theme === 'dark' || (settings.theme === 'system' && systemScheme === 'dark');
@@ -128,10 +254,13 @@ export function AppProvider({ children }) {
       addWorkout,
       deleteWorkout,
       addSteps,
+      loginWithPhone,
+      syncNow,
+      signOut,
       exportData,
       clearAll,
     }),
-    [ready, settings, workouts, steps, theme, isDark, derived, updateSettings, addWorkout, deleteWorkout, addSteps, exportData, clearAll]
+    [ready, settings, workouts, steps, theme, isDark, derived, updateSettings, addWorkout, deleteWorkout, addSteps, loginWithPhone, syncNow, signOut, exportData, clearAll]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

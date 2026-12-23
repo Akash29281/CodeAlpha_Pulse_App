@@ -26,6 +26,11 @@ export function getDb() {
           key TEXT PRIMARY KEY,
           value TEXT NOT NULL          -- JSON encoded
         );
+        CREATE TABLE IF NOT EXISTS sync_accounts (
+          phone TEXT PRIMARY KEY,
+          payload TEXT NOT NULL,       -- JSON snapshot of settings, workouts, steps
+          updated_at TEXT NOT NULL     -- ISO timestamp
+        );
       `);
       return db;
     })();
@@ -105,8 +110,65 @@ export async function addSteps(day, count) {
   );
 }
 
+// ---- sync accounts --------------------------------------------------------
+export async function getSyncedAccount(phone) {
+  const db = await getDb();
+  const row = await db.getFirstAsync(
+    'SELECT phone, payload, updated_at AS updatedAt FROM sync_accounts WHERE phone = ?',
+    phone
+  );
+  if (!row) return null;
+  try {
+    return { phone: row.phone, payload: JSON.parse(row.payload), updatedAt: row.updatedAt };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveSyncedAccount(phone, payload, updatedAt) {
+  const db = await getDb();
+  await db.runAsync(
+    'INSERT OR REPLACE INTO sync_accounts (phone, payload, updated_at) VALUES (?, ?, ?)',
+    phone,
+    JSON.stringify(payload),
+    updatedAt
+  );
+}
+
+export async function replaceActiveData({ settings = {}, workouts = [], steps = {} }) {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    await db.execAsync('DELETE FROM workouts; DELETE FROM steps; DELETE FROM settings;');
+    for (const [k, v] of Object.entries(settings)) {
+      await db.runAsync(
+        'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
+        k,
+        JSON.stringify(v)
+      );
+    }
+    for (const w of workouts) {
+      await db.runAsync(
+        'INSERT INTO workouts (type, duration_min, calories, day, started_at) VALUES (?, ?, ?, ?, ?)',
+        w.type,
+        w.duration,
+        w.calories,
+        w.day,
+        w.startedAt
+      );
+    }
+    for (const [day, count] of Object.entries(steps)) {
+      await db.runAsync('INSERT INTO steps (day, count) VALUES (?, ?)', day, count);
+    }
+  });
+}
+
 // ---- reset ----------------------------------------------------------------
-export async function clearEverything() {
+export async function clearSessionData() {
   const db = await getDb();
   await db.execAsync('DELETE FROM workouts; DELETE FROM steps; DELETE FROM settings;');
+}
+
+export async function clearEverything() {
+  const db = await getDb();
+  await db.execAsync('DELETE FROM workouts; DELETE FROM steps; DELETE FROM settings; DELETE FROM sync_accounts;');
 }

@@ -21,6 +21,15 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Pulse to access your photos to set a profile picture.",
+          "cameraPermission": "Allow Pulse to use your camera to take a profile picture."
+        }
+      ]
+    ]
   }
 }

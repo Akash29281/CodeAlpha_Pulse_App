@@ -19,9 +19,10 @@ import History from './src/screens/History';
 import Profile from './src/screens/Profile';
 import Log from './src/screens/Log';
 import Goals from './src/screens/Goals';
+import Login from './src/screens/Login';
 
 const TABS = ['home', 'progress', 'history', 'profile'];
-const SCREENS = { splash: Splash, onboarding: Onboarding, home: Home, progress: Progress, history: History, profile: Profile, log: Log, goals: Goals };
+const SCREENS = { splash: Splash, onboarding: Onboarding, login: Login, home: Home, progress: Progress, history: History, profile: Profile, log: Log, goals: Goals };
 
 function Root() {
   const { ready, settings, theme, isDark } = useApp();
@@ -38,15 +39,16 @@ function Root() {
   // Android hardware back: close overlays, then return to Home, then exit.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (route === 'login') return (settings.onboarded ? back() : go('splash')), true;
       if (route === 'log' || route === 'goals') return back(), true;
       if (TABS.includes(route) && route !== 'home') return go('home'), true;
       return false;
     });
     return () => sub.remove();
-  }, [route, back, go]);
+  }, [route, back, go, settings.onboarded]);
 
-  // Until onboarding is done (or after "Clear all data"), only splash/onboarding are reachable.
-  const effective = !settings.onboarded && route !== 'splash' ? 'onboarding' : route;
+  // Until onboarding is done (or after "Clear all data"), only splash/login/onboarding are reachable.
+  const effective = !settings.onboarded && route !== 'splash' && route !== 'login' ? 'onboarding' : route;
   const Screen = SCREENS[effective];
 
   return (
