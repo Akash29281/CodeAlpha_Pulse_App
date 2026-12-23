@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BackHandler, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, BackHandler, Easing, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
@@ -10,6 +10,7 @@ import {
   PlusJakartaSans_800ExtraBold,
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { AppProvider, useApp } from './src/store';
+import Backdrop from './src/components/Backdrop';
 import TabBar from './src/components/TabBar';
 import Splash from './src/screens/Splash';
 import Onboarding from './src/screens/Onboarding';
@@ -24,13 +25,62 @@ import Login from './src/screens/Login';
 const TABS = ['home', 'progress', 'history', 'profile'];
 const SCREENS = { splash: Splash, onboarding: Onboarding, login: Login, home: Home, progress: Progress, history: History, profile: Profile, log: Log, goals: Goals };
 
+function TabPane({ active, Component, nav }) {
+  const opacity = useRef(new Animated.Value(active ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (active) {
+      opacity.setValue(0.35);
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 160,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    } else {
+      opacity.setValue(0);
+    }
+  }, [active, opacity]);
+
+  return (
+    <Animated.View
+      pointerEvents={active ? 'auto' : 'none'}
+      style={[
+        StyleSheet.absoluteFill,
+        { opacity, display: active ? 'flex' : 'none', zIndex: active ? 1 : 0 },
+      ]}
+    >
+      <Component nav={nav} />
+    </Animated.View>
+  );
+}
+
+function FadePane({ children }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(opacity, {
+      toValue: 1,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [opacity]);
+
+  return <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>{children}</Animated.View>;
+}
+
 function Root() {
   const { ready, settings, theme, isDark } = useApp();
   const [route, setRoute] = useState('splash');
   const [lastTab, setLastTab] = useState('home');
+  const [mountedTabs, setMountedTabs] = useState({ home: true });
 
   const go = useCallback((name) => {
-    if (TABS.includes(name)) setLastTab(name);
+    if (TABS.includes(name)) {
+      setLastTab(name);
+      setMountedTabs((prev) => (prev[name] ? prev : { ...prev, [name]: true }));
+    }
     setRoute(name);
   }, []);
   const back = useCallback(() => setRoute(lastTab), [lastTab]);
@@ -49,13 +99,28 @@ function Root() {
 
   // Until onboarding is done (or after "Clear all data"), only splash/login/onboarding are reachable.
   const effective = !settings.onboarded && route !== 'splash' && route !== 'login' ? 'onboarding' : route;
-  const Screen = SCREENS[effective];
+  const isTabRoute = TABS.includes(effective);
+  const OverlayScreen = SCREENS[effective];
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bgBase }}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      {ready && <Screen key={effective} nav={nav} />}
-      {ready && TABS.includes(effective) && <TabBar active={effective} onChange={go} onAdd={() => go('log')} />}
+      <Backdrop />
+      {ready && settings.onboarded && (
+        <View pointerEvents={isTabRoute ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, { opacity: isTabRoute ? 1 : 0 }]}>
+          {TABS.map((tab) =>
+            mountedTabs[tab] ? (
+              <TabPane key={tab} active={effective === tab} Component={SCREENS[tab]} nav={nav} />
+            ) : null
+          )}
+        </View>
+      )}
+      {ready && !isTabRoute && (
+        <FadePane key={effective}>
+          <OverlayScreen nav={nav} />
+        </FadePane>
+      )}
+      {ready && isTabRoute && <TabBar active={effective} onChange={go} onAdd={() => go('log')} />}
     </View>
   );
 }

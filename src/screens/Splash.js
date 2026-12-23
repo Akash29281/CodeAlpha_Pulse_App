@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { View } from 'react-native';
-import Backdrop from '../components/Backdrop';
 import Glass from '../components/Glass';
 import Icon from '../components/Icon';
 import Ring from '../components/Ring';
@@ -21,7 +20,6 @@ export default function Splash({ nav }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <Backdrop />
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 22, paddingBottom: 80 }}>
         <Glass radius={40} intensity={40} strong style={{ width: 128, height: 128 }} contentStyle={{ width: 128, height: 128, alignItems: 'center', justifyContent: 'center' }}>
           <Ring size={84} stroke={9} progress={0.75} colors={t.ring} track={t.track} gid="logo">

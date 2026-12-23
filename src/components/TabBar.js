@@ -37,7 +37,7 @@ export default function TabBar({ active, onChange, onAdd }) {
   };
 
   return (
-    <View style={{ position: 'absolute', left: 20, right: 20, bottom: Math.max(insets.bottom, 8) + 12 }}>
+    <View style={{ position: 'absolute', left: 20, right: 20, bottom: Math.max(insets.bottom, 8) + 12, zIndex: 20, elevation: 20 }}>
       <Glass radius={36} intensity={40} bg={t.navBg} style={{ height: 72 }} contentStyle={{ height: 72, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12 }}>
         {LEFT.map(tab)}
         <Pressable
