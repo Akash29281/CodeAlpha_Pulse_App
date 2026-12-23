@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, Pressable, TextInput, View, useWindowDimensions } from 'react-native';
 import Glass from '../components/Glass';
 import Icon from '../components/Icon';
 import T from '../components/T';
@@ -7,24 +7,27 @@ import Screen, { Footer } from '../components/Screen';
 import { IconBadge, IconButton, PrimaryButton } from '../components/Controls';
 import { useApp } from '../store';
 import { FONT } from '../theme';
-import { GOAL_PRESETS, fmtNum } from '../utils';
+import { GOAL_PRESETS, isValidPhone, normalizePhone } from '../utils';
 
 const STEPS = 3;
 
 export default function Onboarding({ nav }) {
-  const { theme: t, settings, updateSettings } = useApp();
+  const { theme: t, settings, updateSettings, loginWithPhone } = useApp();
   const { width } = useWindowDimensions();
   const [step, setStep] = useState(1);
   const [name, setName] = useState(settings.name || '');
   const [nameError, setNameError] = useState(false);
+  const [phone, setPhone] = useState(settings.phone || '');
+  const [phoneError, setPhoneError] = useState('');
+  const [busy, setBusy] = useState(false);
   const [goalKey, setGoalKey] = useState(settings.goalKey || 'stamina');
-  const preset = GOAL_PRESETS[goalKey];
   const cardW = (width - 40 - 14) / 2;
 
   const finish = async (key = goalKey) => {
     const p = GOAL_PRESETS[key];
     await updateSettings({
       name: name.trim(),
+      phone: isValidPhone(phone) ? normalizePhone(phone) : settings.phone || '',
       goalKey: key,
       stepGoal: p.stepGoal,
       kcalGoal: p.kcalGoal,
@@ -35,14 +38,43 @@ export default function Onboarding({ nav }) {
     nav.reset('home');
   };
 
-    const next = () => {
-    // Step 1 needs a name before moving on
-    if (step === 1 && !name.trim()) {
-      setNameError(true);
+  const next = async () => {
+    if (step === 1) {
+      if (!name.trim()) {
+        setNameError(true);
+        return;
+      }
+      setStep(2);
       return;
     }
-    if (step < STEPS) setStep(step + 1);
-    else finish();
+
+    if (step === 2) {
+      if (!isValidPhone(phone)) {
+        setPhoneError('Please enter a valid phone number (at least 10 digits)');
+        return;
+      }
+      setPhoneError('');
+      setBusy(true);
+      try {
+        const res = await loginWithPhone(phone);
+        if (res.restored && res.onboarded) {
+          Alert.alert(
+            'Welcome back',
+            `Synced ${res.workoutsCount} workout${res.workoutsCount === 1 ? '' : 's'} and your profile for ${normalizePhone(phone)}.`
+          );
+          nav.reset('home');
+          return;
+        }
+        setStep(3);
+      } catch (e) {
+        setPhoneError('Could not sync this number right now. Please try again.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    await finish();
   };
 
   return (
@@ -51,7 +83,7 @@ export default function Onboarding({ nav }) {
         <Footer>
           <View style={{ flexDirection: 'row', gap: 12 }}>
             {step > 1 && <IconButton icon="back" label="Back" size={56} onPress={() => setStep(step - 1)} />}
-            <PrimaryButton label={step === STEPS ? 'Finish' : 'Continue'} onPress={next} style={{ flex: 1 }} />
+            <PrimaryButton label={busy ? 'Syncing...' : 'Continue'} disabled={busy} onPress={next} style={{ flex: 1 }} />
           </View>
         </Footer>
       }
@@ -79,14 +111,14 @@ export default function Onboarding({ nav }) {
               What should we call you?
             </T>
             <T w={500} size={15} sub style={{ lineHeight: 22 }}>
-              Just a first name is fine. It stays on your phone.
+              Just a first name is fine. It stays synced to your account.
             </T>
           </View>
           <Glass radius={24} contentStyle={{ paddingHorizontal: 18, height: 64, justifyContent: 'center' }}>
             <TextInput
               accessibilityLabel="Your name"
               value={name}
-                onChangeText={(v) => {
+              onChangeText={(v) => {
                 setName(v);
                 if (nameError) setNameError(false);
               }}
@@ -99,7 +131,7 @@ export default function Onboarding({ nav }) {
               style={{ fontFamily: FONT[700], fontSize: 20, color: t.text, paddingVertical: 0 }}
             />
           </Glass>
-            {nameError && (
+          {nameError && (
             <T w={600} size={13} color={t.danger} accessibilityLiveRegion="polite" style={{ marginTop: -14 }}>
               Please enter your name to continue
             </T>
@@ -114,10 +146,49 @@ export default function Onboarding({ nav }) {
               Step 2 of 3
             </T>
             <T w={800} size={32} style={{ letterSpacing: -1, lineHeight: 38 }}>
+              What's your phone number?
+            </T>
+            <T w={500} size={15} sub style={{ lineHeight: 22 }}>
+              Your workouts, steps, and goals stay synced to this number. Existing numbers restore automatically.
+            </T>
+          </View>
+          <Glass radius={24} contentStyle={{ paddingHorizontal: 18, height: 64, justifyContent: 'center' }}>
+            <TextInput
+              accessibilityLabel="Your Number"
+              autoFocus
+              value={phone}
+              onChangeText={(v) => {
+                setPhone(v);
+                if (phoneError) setPhoneError('');
+              }}
+              placeholder="Your Number"
+              placeholderTextColor={t.sub}
+              keyboardType="phone-pad"
+              maxLength={20}
+              returnKeyType="next"
+              onSubmitEditing={next}
+              style={{ fontFamily: FONT[700], fontSize: 20, color: t.text, paddingVertical: 0 }}
+            />
+          </Glass>
+          {!!phoneError && (
+            <T w={600} size={13} color={t.danger} accessibilityLiveRegion="polite" style={{ marginTop: -14 }}>
+              {phoneError}
+            </T>
+          )}
+        </View>
+      )}
+
+      {step === 3 && (
+        <View style={{ gap: 24 }}>
+          <View style={{ gap: 8 }}>
+            <T w={600} size={13} sub>
+              Step 3 of 3
+            </T>
+            <T w={800} size={32} style={{ letterSpacing: -1, lineHeight: 38 }}>
               What's your main goal?
             </T>
             <T w={500} size={15} sub style={{ lineHeight: 22 }}>
-              We'll suggest daily targets that fit you. You can change them any time.
+              We'll set daily targets that fit you. You can change them any time.
             </T>
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
@@ -150,45 +221,6 @@ export default function Onboarding({ nav }) {
               );
             })}
           </View>
-        </View>
-      )}
-
-      {step === 3 && (
-        <View style={{ gap: 24 }}>
-          <View style={{ gap: 8 }}>
-            <T w={600} size={13} sub>
-              Step 3 of 3
-            </T>
-            <T w={800} size={32} style={{ letterSpacing: -1, lineHeight: 38 }}>
-              Your daily targets
-            </T>
-            <T w={500} size={15} sub style={{ lineHeight: 22 }}>
-              Based on "{preset.label}". Change them any time under Profile, then Daily goals.
-            </T>
-          </View>
-          <Glass radius={26} contentStyle={{ paddingHorizontal: 18 }}>
-            {[
-              ['Steps', `${fmtNum(preset.stepGoal)}`, 'steps'],
-              ['Calories burned', `${fmtNum(preset.kcalGoal)}`, 'kcal'],
-              ['Active time', `${preset.minGoal}`, 'min'],
-              ['Workouts per week', `${preset.weeklyGoal}`, 'days'],
-            ].map(([label, value, unit], i, arr) => (
-              <View
-                key={label}
-                style={{ height: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: i < arr.length - 1 ? 1 : 0, borderBottomColor: t.divider }}
-              >
-                <T w={600} size={15}>
-                  {label}
-                </T>
-                <T w={800} size={20}>
-                  {value}{' '}
-                  <T w={600} size={12} sub>
-                    {unit}
-                  </T>
-                </T>
-              </View>
-            ))}
-          </Glass>
         </View>
       )}
     </Screen>
