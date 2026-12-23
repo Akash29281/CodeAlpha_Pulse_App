@@ -43,9 +43,10 @@ function Row({ icon, accent, label, value, onPress, right, danger, last }) {
 }
 
 export default function Profile({ nav }) {
-  const { theme: t, isDark, settings, updateSettings, exportData, clearAll } = useApp();
+  const { theme: t, isDark, settings, updateSettings, syncNow, signOut, exportData, clearAll } = useApp();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(settings.name);
+  const [syncing, setSyncing] = useState(false);
 
   const preset = GOAL_PRESETS[settings.goalKey];
   const initial = (settings.name || '?').trim().charAt(0).toUpperCase();
@@ -134,6 +135,44 @@ export default function Profile({ nav }) {
       Alert.alert('Could not export', 'Sharing your data failed. Please try again.');
     }
   };
+
+  const doSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const res = await syncNow();
+      if (res.ok) {
+        Alert.alert('Synced', `Your data is synced with ${settings.phone}.`);
+      }
+    } catch (e) {
+      Alert.alert('Sync failed', 'Could not sync your data right now.');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const confirmSignOut = () =>
+    Alert.alert(
+      'Sign out?',
+      `Your data remains synced to ${settings.phone}. Sign back in with the same number any time to restore it.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Sign out',
+          style: 'destructive',
+          onPress: async () => {
+            await signOut();
+            nav.reset('splash');
+          },
+        },
+      ]
+    );
+
+  const syncLabel = syncing
+    ? 'Syncing...'
+    : settings.lastSyncedAt
+      ? `Synced ${new Date(settings.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : 'Auto-sync on';
 
   return (
     <Screen>
@@ -230,7 +269,18 @@ export default function Profile({ nav }) {
       </Glass>
 
       <Glass radius={26}>
-        
+        {settings.phone ? (
+          <>
+            <Row icon="phone" accent="mint" label="Phone number" value={settings.phone} onPress={() => nav.go('login')} />
+            <Row icon="sync" accent="violet" label="Sync with phone" value={syncLabel} onPress={doSync} />
+            <Row icon="logout" accent="amber" label="Sign out" onPress={confirmSignOut} last />
+          </>
+        ) : (
+          <Row icon="phone" accent="mint" label="Sign in with phone" value="Sync & backup" onPress={() => nav.go('login')} last />
+        )}
+      </Glass>
+
+      <Glass radius={26}>
         <Row icon="download" accent="violet" label="Export my data" onPress={doExport} />
         <Row icon="trash" danger label="Clear all data" onPress={confirmClear} last />
       </Glass>
