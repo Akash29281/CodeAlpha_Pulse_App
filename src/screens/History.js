@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import Glass from '../components/Glass';
+import RouteMap from '../components/RouteMap';
 import T from '../components/T';
 import Screen from '../components/Screen';
 import { Chip, Header, IconBadge } from '../components/Controls';
@@ -66,16 +67,17 @@ export default function History() {
                 onPress={() => confirmDelete(w)}
                 style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
               >
-                <Glass radius={22} contentStyle={{ height: 72, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 }}>
+                <Glass radius={22} contentStyle={{ minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
                   <IconBadge icon={info.icon} accent={info.accent} size={44} />
                   <View style={{ flex: 1 }}>
                     <T w={700} size={15}>
                       {w.type}
                     </T>
                     <T w={500} size={13} sub>
-                      {w.duration} min · {timeLabel(w.startedAt)}
+                      {w.duration} min{w.distanceKm > 0 ? ` · ${w.distanceKm.toFixed(2)} km` : ''} · {timeLabel(w.startedAt)}
                     </T>
                   </View>
+                  {w.route && w.route.length >= 2 && <RouteMap points={w.route} height={46} compact />}
                   <T w={800} size={15}>
                     {fmtNum(w.calories)} kcal
                   </T>

@@ -3,12 +3,20 @@ import { Alert, Pressable, TextInput, View } from 'react-native';
 import * as Location from 'expo-location';
 import Glass from '../components/Glass';
 import Icon from '../components/Icon';
+import RouteMap from '../components/RouteMap';
 import T from '../components/T';
 import Screen, { Footer } from '../components/Screen';
 import { Chip, Header, IconBadge, PrimaryButton, Segmented } from '../components/Controls';
 import { useApp } from '../store';
 import { FONT, WORKOUT_TYPES } from '../theme';
-import { clamp, estimateCalories, fmtNum, formatPace, formatTimer, haversineKm } from '../utils';
+import { clamp, estimateCalories, fmtNum, formatPace, formatTimer } from '../utils';
+import {
+  pushForegroundLocation,
+  resetRouteBuffer,
+  startBackgroundLocation,
+  stopBackgroundLocation,
+  subscribeRouteUpdates,
+} from '../locationTask';
 
 const QUICK = [15, 30, 45, 60];
 const OUTDOOR_TYPES = new Set(['Running', 'Cycling']);
@@ -31,8 +39,8 @@ export default function Log({ nav }) {
   const [running, setRunning] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [distanceKm, setDistanceKm] = useState(0);
-  const [gpsStatus, setGpsStatus] = useState('ready'); // 'ready' | 'active' | 'denied' | 'indoor'
-  const lastCoordRef = useRef(null);
+  const [routePoints, setRoutePoints] = useState([]);
+  const [gpsStatus, setGpsStatus] = useState('ready'); // 'ready' | 'background' | 'foreground' | 'denied' | 'indoor'
   const locSubRef = useRef(null);
 
   const isOutdoor = OUTDOOR_TYPES.has(type);
@@ -46,8 +54,16 @@ export default function Log({ nav }) {
       locSubRef.current.remove();
       locSubRef.current = null;
     }
-    lastCoordRef.current = null;
+    stopBackgroundLocation();
   };
+
+  useEffect(() => {
+    const unsub = subscribeRouteUpdates(({ points, distanceKm: d }) => {
+      setRoutePoints(points);
+      setDistanceKm(d);
+    });
+    return unsub;
+  }, []);
 
   useEffect(() => {
     if (!running) {
@@ -72,7 +88,10 @@ export default function Log({ nav }) {
           setGpsStatus('denied');
           return;
         }
-        setGpsStatus('active');
+        const bgOk = await startBackgroundLocation();
+        if (!active) return;
+        setGpsStatus(bgOk ? 'background' : 'foreground');
+
         locSubRef.current = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.High,
@@ -80,16 +99,7 @@ export default function Log({ nav }) {
             distanceInterval: 5,
           },
           (pos) => {
-            const { latitude, longitude, accuracy } = pos.coords;
-            if (accuracy && accuracy > 35) return;
-            const next = { latitude, longitude };
-            if (lastCoordRef.current) {
-              const deltaKm = haversineKm(lastCoordRef.current, next);
-              if (deltaKm >= 0.003 && deltaKm < 0.5) {
-                setDistanceKm((d) => d + deltaKm);
-              }
-            }
-            lastCoordRef.current = next;
+            if (pos?.coords) pushForegroundLocation(pos.coords);
           }
         );
       } catch {
@@ -109,7 +119,7 @@ export default function Log({ nav }) {
   const resetLive = () => {
     setRunning(false);
     setElapsedSec(0);
-    setDistanceKm(0);
+    resetRouteBuffer();
     setGpsStatus('ready');
   };
 
@@ -119,11 +129,20 @@ export default function Log({ nav }) {
       return;
     }
     setRunning(false);
+    stopGps();
     setSaving(true);
     try {
       const mins = Math.max(1, Math.round(elapsedSec / 60));
       const kcal = Math.max(1, liveKcal || estimateCalories(type, mins));
-      await addWorkout({ type, duration: mins, calories: kcal, daysAgo: 0 });
+      await addWorkout({
+        type,
+        duration: mins,
+        calories: kcal,
+        daysAgo: 0,
+        distanceKm: isOutdoor ? Number(distanceKm.toFixed(2)) : 0,
+        route: isOutdoor ? routePoints : [],
+      });
+      resetRouteBuffer();
       nav.back();
     } catch (e) {
       setSaving(false);
@@ -224,11 +243,13 @@ export default function Log({ nav }) {
               />
               <T w={700} size={12} color={running ? t.accent.mint.fg : t.sub} style={{ textTransform: 'uppercase', letterSpacing: 0.8 }}>
                 {running
-                  ? gpsStatus === 'active'
-                    ? 'Live GPS + Timer active'
-                    : gpsStatus === 'denied'
-                      ? 'Timer active (GPS permission off)'
-                      : 'Live timer active'
+                  ? gpsStatus === 'background'
+                    ? 'Background GPS + Timer active'
+                    : gpsStatus === 'foreground'
+                      ? 'Live GPS + Timer active'
+                      : gpsStatus === 'denied'
+                        ? 'Timer active (GPS permission off)'
+                        : 'Live timer active'
                   : elapsedSec > 0
                     ? 'Paused'
                     : isOutdoor
@@ -236,6 +257,12 @@ export default function Log({ nav }) {
                       : 'Ready for Timer'}
               </T>
             </View>
+
+            {isOutdoor && (
+              <View style={{ alignSelf: 'stretch' }}>
+                <RouteMap points={routePoints} height={150} />
+              </View>
+            )}
 
             <T w={800} size={56} style={{ letterSpacing: -2, lineHeight: 64 }}>
               {formatTimer(elapsedSec)}
