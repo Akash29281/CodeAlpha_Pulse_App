@@ -1,5 +1,5 @@
 // Pure helpers: no React / native imports so they are easy to test.
-import { typeInfo } from './theme';
+import { typeInfo } from './theme.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

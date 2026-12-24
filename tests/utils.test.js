@@ -56,4 +56,10 @@ assert.equal(g.length, 2);
 assert.equal(g[0].kcal, 486);
 assert.equal(g[1].items.length, 1);
 
+// phone normalization & validation
+assert.equal(u.normalizePhone('+91 98765-43210'), '+919876543210');
+assert.equal(u.normalizePhone('98765 43210'), '9876543210');
+assert.equal(u.isValidPhone('+91 98765 43210'), true);
+assert.equal(u.isValidPhone('12345'), false);
+
 console.log('utils: all assertions passed');
