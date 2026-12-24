@@ -62,4 +62,11 @@ assert.equal(u.normalizePhone('98765 43210'), '9876543210');
 assert.equal(u.isValidPhone('+91 98765 43210'), true);
 assert.equal(u.isValidPhone('12345'), false);
 
+// live tracking helpers
+assert.equal(u.formatTimer(65), '01:05');
+assert.equal(u.formatTimer(3665), '1:01:05');
+assert.equal(u.formatPace(300, 1), '5\'00" /km');
+assert.equal(u.formatPace(10, 0), "--'--\" /km");
+assert.ok(u.haversineKm({ latitude: 28.6139, longitude: 77.209 }, { latitude: 28.6229, longitude: 77.209 }) > 0.9);
+
 console.log('utils: all assertions passed');

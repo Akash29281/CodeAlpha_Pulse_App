@@ -38,7 +38,7 @@ function StatCard({ icon, accent, value, label, progress }) {
 }
 
 export default function Home({ nav }) {
-  const { theme: t, settings, today, week, weekSummary, streak } = useApp();
+  const { theme: t, settings, today, week, weekSummary, streak, pedometerStatus, enableStepTracking } = useApp();
   const { width } = useWindowDimensions();
   const chartW = width - 40 - 36;
 
@@ -99,6 +99,21 @@ export default function Home({ nav }) {
                 {vsYesterday}% vs yesterday
               </T>
             </View>
+          )}
+          {pedometerStatus === 'active' && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+              <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: t.accent.mint.fg }} />
+              <T w={600} size={11} color={t.accent.mint.fg}>
+                Live step tracking
+              </T>
+            </View>
+          )}
+          {pedometerStatus === 'denied' && (
+            <Pressable accessibilityRole="button" onPress={enableStepTracking} style={{ alignSelf: 'flex-start', marginTop: 2 }}>
+              <T w={700} size={11} color={t.primary}>
+                Enable live steps
+              </T>
+            </Pressable>
           )}
         </View>
       </Glass>

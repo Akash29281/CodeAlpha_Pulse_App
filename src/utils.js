@@ -161,3 +161,36 @@ export function isValidPhone(raw) {
   const digits = normalizePhone(raw).replace(/\D/g, '');
   return digits.length >= 10 && digits.length <= 15;
 }
+
+// Haversine distance in kilometers between two { latitude, longitude } coordinates.
+export function haversineKm(a, b) {
+  if (!a || !b) return 0;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(b.latitude - a.latitude);
+  const dLon = toRad(b.longitude - a.longitude);
+  const lat1 = toRad(a.latitude);
+  const lat2 = toRad(b.latitude);
+  const h =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+export function formatTimer(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  const mm = String(mins).padStart(2, '0');
+  const ss = String(secs).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+export function formatPace(totalSeconds, km) {
+  if (!km || km < 0.02 || totalSeconds < 1) return "--'--\" /km";
+  const secPerKm = Math.round(totalSeconds / km);
+  const m = Math.floor(secPerKm / 60);
+  const s = String(secPerKm % 60).padStart(2, '0');
+  return `${m}'${s}" /km`;
+}

@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Share, useColorScheme } from 'react-native';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Share, useColorScheme } from 'react-native';
+import { Pedometer } from 'expo-sensors';
 import * as db from './db';
 import { lightTheme, darkTheme } from './theme';
 import {
@@ -65,6 +66,11 @@ export function AppProvider({ children }) {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [workouts, setWorkouts] = useState([]);
   const [steps, setSteps] = useState({});
+  const [pedometerStatus, setPedometerStatus] = useState('checking');
+  const [liveSteps, setLiveSteps] = useState(0);
+  const lastWatchedRef = useRef(0);
+  const pendingStepsRef = useRef(0);
+  const pedometerSubRef = useRef(null);
 
   const syncAccountData = useCallback(async (phone, nextSettings, nextWorkouts, nextSteps) => {
     if (!phone) return null;
@@ -146,6 +152,76 @@ export function AppProvider({ children }) {
     },
     [refresh]
   );
+
+  const flushPendingSteps = useCallback(async () => {
+    const n = pendingStepsRef.current;
+    if (n < 1) return;
+    pendingStepsRef.current = 0;
+    setLiveSteps(0);
+    await addSteps(n, 0);
+  }, [addSteps]);
+
+  const startPedometer = useCallback(async () => {
+    try {
+      const available = await Pedometer.isAvailableAsync();
+      if (!available) {
+        setPedometerStatus('unavailable');
+        return false;
+      }
+      const perm = await Pedometer.requestPermissionsAsync();
+      if (!perm.granted) {
+        setPedometerStatus('denied');
+        return false;
+      }
+      if (pedometerSubRef.current) {
+        pedometerSubRef.current.remove();
+        pedometerSubRef.current = null;
+      }
+      lastWatchedRef.current = 0;
+      setPedometerStatus('active');
+      pedometerSubRef.current = Pedometer.watchStepCount((res) => {
+        const total = res?.steps || 0;
+        if (total < lastWatchedRef.current) {
+          lastWatchedRef.current = 0;
+        }
+        const delta = total - lastWatchedRef.current;
+        if (delta > 0) {
+          lastWatchedRef.current = total;
+          pendingStepsRef.current += delta;
+          setLiveSteps(pendingStepsRef.current);
+          if (pendingStepsRef.current >= 10) {
+            flushPendingSteps().catch(() => {});
+          }
+        }
+      });
+      return true;
+    } catch {
+      setPedometerStatus('unavailable');
+      return false;
+    }
+  }, [flushPendingSteps]);
+
+  useEffect(() => {
+    if (!ready) return undefined;
+    startPedometer();
+    const timer = setInterval(() => {
+      flushPendingSteps().catch(() => {});
+    }, 5000);
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') {
+        flushPendingSteps().catch(() => {});
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      appSub.remove();
+      if (pedometerSubRef.current) {
+        pedometerSubRef.current.remove();
+        pedometerSubRef.current = null;
+      }
+      flushPendingSteps().catch(() => {});
+    };
+  }, [ready, startPedometer, flushPendingSteps]);
 
   const loginWithPhone = useCallback(
     async (rawPhone) => {
@@ -231,15 +307,18 @@ export function AppProvider({ children }) {
 
   const derived = useMemo(() => {
     const today = new Date();
-    const week = buildSeries(7, workouts, steps, today);
+    const liveTodayKey = dateKey(today);
+    const mergedSteps =
+      liveSteps > 0 ? { ...steps, [liveTodayKey]: (steps[liveTodayKey] || 0) + liveSteps } : steps;
+    const week = buildSeries(7, workouts, mergedSteps, today);
     const todayStats = week[week.length - 1];
     return {
       week,
       today: todayStats,
       weekSummary: summarize(week),
-      streak: computeStreak(workouts, steps, today),
+      streak: computeStreak(workouts, mergedSteps, today),
     };
-  }, [workouts, steps]);
+  }, [workouts, steps, liveSteps]);
 
   const value = useMemo(
     () => ({
@@ -247,6 +326,7 @@ export function AppProvider({ children }) {
       settings,
       workouts,
       steps,
+      pedometerStatus,
       theme,
       isDark,
       ...derived,
@@ -254,13 +334,14 @@ export function AppProvider({ children }) {
       addWorkout,
       deleteWorkout,
       addSteps,
+      enableStepTracking: startPedometer,
       loginWithPhone,
       syncNow,
       signOut,
       exportData,
       clearAll,
     }),
-    [ready, settings, workouts, steps, theme, isDark, derived, updateSettings, addWorkout, deleteWorkout, addSteps, loginWithPhone, syncNow, signOut, exportData, clearAll]
+    [ready, settings, workouts, steps, pedometerStatus, theme, isDark, derived, updateSettings, addWorkout, deleteWorkout, addSteps, startPedometer, loginWithPhone, syncNow, signOut, exportData, clearAll]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
