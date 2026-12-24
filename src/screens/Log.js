@@ -40,6 +40,7 @@ export default function Log({ nav }) {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [distanceKm, setDistanceKm] = useState(0);
   const [routePoints, setRoutePoints] = useState([]);
+  const [currentCoord, setCurrentCoord] = useState(null);
   const [gpsStatus, setGpsStatus] = useState('ready'); // 'ready' | 'background' | 'foreground' | 'denied' | 'indoor'
   const locSubRef = useRef(null);
 
@@ -63,6 +64,23 @@ export default function Log({ nav }) {
       setDistanceKm(d);
     });
     return unsub;
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (!mounted || !perm.granted) return;
+        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (mounted && pos?.coords) {
+          setCurrentCoord({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+        }
+      } catch {}
+    })();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -99,7 +117,10 @@ export default function Log({ nav }) {
             distanceInterval: 5,
           },
           (pos) => {
-            if (pos?.coords) pushForegroundLocation(pos.coords);
+            if (pos?.coords) {
+              setCurrentCoord({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+              pushForegroundLocation(pos.coords);
+            }
           }
         );
       } catch {
@@ -260,7 +281,7 @@ export default function Log({ nav }) {
 
             {isOutdoor && (
               <View style={{ alignSelf: 'stretch' }}>
-                <RouteMap points={routePoints} height={150} />
+                <RouteMap points={routePoints} centerCoord={currentCoord} height={200} />
               </View>
             )}
 
