@@ -117,7 +117,7 @@ export function AppProvider({ children }) {
   );
 
   const addWorkout = useCallback(
-    async ({ type, duration, calories, daysAgo = 0 }) => {
+    async ({ type, duration, calories, daysAgo = 0, distanceKm = 0, route = [] }) => {
       const when = new Date();
       when.setDate(when.getDate() - daysAgo);
       const mins = clamp(Math.round(duration), 1, 600);
@@ -129,6 +129,8 @@ export function AppProvider({ children }) {
         calories: kcal,
         day: dateKey(when),
         startedAt: when.toISOString(),
+        distanceKm,
+        route,
       });
       await refresh(true);
     },

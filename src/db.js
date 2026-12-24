@@ -15,7 +15,9 @@ export function getDb() {
           duration_min INTEGER NOT NULL,
           calories INTEGER NOT NULL,
           day TEXT NOT NULL,           -- local date, YYYY-MM-DD
-          started_at TEXT NOT NULL     -- ISO timestamp
+          started_at TEXT NOT NULL,    -- ISO timestamp
+          distance_km REAL DEFAULT 0,
+          route TEXT DEFAULT ''
         );
         CREATE INDEX IF NOT EXISTS idx_workouts_day ON workouts(day);
         CREATE TABLE IF NOT EXISTS steps (
@@ -32,6 +34,12 @@ export function getDb() {
           updated_at TEXT NOT NULL     -- ISO timestamp
         );
       `);
+      try {
+        await db.execAsync('ALTER TABLE workouts ADD COLUMN distance_km REAL DEFAULT 0;');
+      } catch {}
+      try {
+        await db.execAsync("ALTER TABLE workouts ADD COLUMN route TEXT DEFAULT '';");
+      } catch {}
       return db;
     })();
   }
@@ -69,20 +77,31 @@ export async function saveSettings(patch) {
 // ---- workouts -------------------------------------------------------------
 export async function listWorkouts() {
   const db = await getDb();
-  return db.getAllAsync(
-    'SELECT id, type, duration_min AS duration, calories, day, started_at AS startedAt FROM workouts ORDER BY started_at DESC'
+  const rows = await db.getAllAsync(
+    'SELECT id, type, duration_min AS duration, calories, day, started_at AS startedAt, COALESCE(distance_km, 0) AS distanceKm, COALESCE(route, \'\') AS route FROM workouts ORDER BY started_at DESC'
   );
+  return rows.map((r) => {
+    let parsedRoute = [];
+    if (r.route) {
+      try {
+        parsedRoute = JSON.parse(r.route);
+      } catch {}
+    }
+    return { ...r, route: Array.isArray(parsedRoute) ? parsedRoute : [] };
+  });
 }
 
-export async function insertWorkout({ type, duration, calories, day, startedAt }) {
+export async function insertWorkout({ type, duration, calories, day, startedAt, distanceKm = 0, route = [] }) {
   const db = await getDb();
   await db.runAsync(
-    'INSERT INTO workouts (type, duration_min, calories, day, started_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO workouts (type, duration_min, calories, day, started_at, distance_km, route) VALUES (?, ?, ?, ?, ?, ?, ?)',
     type,
     duration,
     calories,
     day,
-    startedAt
+    startedAt,
+    distanceKm || 0,
+    route && route.length ? JSON.stringify(route) : ''
   );
 }
 
@@ -148,12 +167,14 @@ export async function replaceActiveData({ settings = {}, workouts = [], steps = 
     }
     for (const w of workouts) {
       await db.runAsync(
-        'INSERT INTO workouts (type, duration_min, calories, day, started_at) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO workouts (type, duration_min, calories, day, started_at, distance_km, route) VALUES (?, ?, ?, ?, ?, ?, ?)',
         w.type,
         w.duration,
         w.calories,
         w.day,
-        w.startedAt
+        w.startedAt,
+        w.distanceKm || 0,
+        w.route && w.route.length ? JSON.stringify(w.route) : ''
       );
     }
     for (const [day, count] of Object.entries(steps)) {

@@ -9,6 +9,7 @@ import {
   PlusJakartaSans_700Bold,
   PlusJakartaSans_800ExtraBold,
 } from '@expo-google-fonts/plus-jakarta-sans';
+import './src/locationTask';
 import { AppProvider, useApp } from './src/store';
 import Backdrop from './src/components/Backdrop';
 import TabBar from './src/components/TabBar';
